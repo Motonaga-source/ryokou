@@ -25,6 +25,7 @@ import PersonCard from '@/components/PersonCard'
 import {
   GRID,
   LANDMARK_KINDS,
+  LAYOUT_MAX,
   MAX_SEATS,
   TABLE_SHAPES,
   isWheelchairSeat,
@@ -78,6 +79,7 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
   const [layoutForm, setLayoutForm] = useState<'new' | 'edit' | null>(null)
   const [dragPersonId, setDragPersonId] = useState<number | null>(null)
   const [scale, setScale] = useState(1)
+  const [zoom, setZoom] = useState<'fit' | number>('fit') // 配置図の表示倍率（fit = 画面の幅に合わせる）
 
   const reload = useCallback(async () => setBoard(await loadBoard()), [])
   useEffect(() => {
@@ -200,7 +202,7 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
 
   // 新しいテーブル・目印を置く場所: 左上から順に、ほかのテーブル・目印と重ならない空き場所を探す
   // （以前は「台数」だけで決めていたため、保存前に続けて押すと同じ場所にぴったり重なって作られていた）
-  const freeSpot = (w: number, h: number) => {
+  const freeSpot = (w: number, h: number): { x: number; y: number } | null => {
     if (!layout) return { x: 20, y: 20 }
     const M = GRID
     for (let y = 20; y + h <= layout.height; y += 40) {
@@ -208,7 +210,22 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
         if (boxes.every(b => x + w + M <= b.x || b.x + b.w + M <= x || y + h + M <= b.y || b.y + b.h + M <= y)) return { x, y }
       }
     }
-    return { x: 20, y: 20 } // 空きがなければ左上（重なりの警告が出る）
+    return null
+  }
+
+  // 配置図の広さを変える（name は今のまま）
+  const resizeLayout = (width: number, height: number) =>
+    layout ? request(`/api/seating/layouts/${layout.id}`, 'PUT', { name: layout.name, width, height }) : Promise.resolve({ error: null, json: null })
+
+  // 空き場所。なければ配置図を下に広げて、広げた所に置く（上限まで広がっていれば左上に置き、重なりの警告が出る）
+  const placeFor = async (w: number, h: number) => {
+    const spot = freeSpot(w, h)
+    if (spot || !layout) return spot ?? { x: 20, y: 20 }
+    const height = Math.min(LAYOUT_MAX, Math.ceil((layout.height + h + 40) / 100) * 100)
+    if (height <= layout.height) return { x: 20, y: 20 }
+    const res = await resizeLayout(layout.width, height)
+    if (res.error) return { x: 20, y: 20 }
+    return { x: 20, y: Math.floor((layout.height + 10) / GRID) * GRID }
   }
 
   // 「テーブルN」のうち、まだ使われていない一番小さい番号
@@ -221,12 +238,12 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
 
   // 追加ボタンの二重押し防止。saving は再描画まで反映されないため、押した瞬間に ref で止める
   const adding = useRef(false)
-  const addItem = async (url: string, body: Record<string, unknown>, type: 'table' | 'landmark') => {
+  const addItem = async (url: string, body: Record<string, unknown>, size: { w: number; h: number }, type: 'table' | 'landmark') => {
     if (!layout || adding.current) return
     adding.current = true
     setSaving(true)
     try {
-      const { error: err, json } = await request(url, 'POST', { layoutId: layout.id, ...body })
+      const { error: err, json } = await request(url, 'POST', { layoutId: layout.id, ...body, ...(await placeFor(size.w, size.h)) })
       setError(err)
       await reload()
       if (json?.id) setSelected({ type, id: Number(json.id) })
@@ -238,10 +255,10 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
 
   const addTable = () => {
     const g = tableGeometry({ shape: 'rect', seats: 4 })
-    return addItem('/api/seating/tables', { name: newTableName(), shape: 'rect', seats: 4, wheelchairSlots: 0, ...freeSpot(g.w, g.h) }, 'table')
+    return addItem('/api/seating/tables', { name: newTableName(), shape: 'rect', seats: 4, wheelchairSlots: 0 }, g, 'table')
   }
 
-  const addLandmark = (kind: string) => addItem('/api/seating/landmarks', { kind, ...freeSpot(120, 60) }, 'landmark')
+  const addLandmark = (kind: string) => addItem('/api/seating/landmarks', { kind }, { w: 120, h: 60 }, 'landmark')
 
   // すでに重複して作られてしまったテーブル（同じ名前・形・席数・位置のもの）。先に作られた1台を残し、誰も座っていない後の分を消せる
   const duplicateTables = (layout?.tables ?? []).filter((t, i, list) =>
@@ -463,6 +480,30 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                     </div>
                     <p className="text-xs text-gray-500">配置図の上のテーブル・目印はドラッグで動かせます。クリックすると下で編集・回転（↻ 90°ずつ）できます。</p>
                   </div>
+                  <div className="rounded-2xl border-2 border-gray-200 bg-white p-3 shadow-sm space-y-2">
+                    <div className="text-sm font-bold text-gray-700">
+                      配置図の広さ <span className="font-normal text-gray-500">（{layout.width} × {layout.height}）</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={() => run(() => resizeLayout(Math.min(LAYOUT_MAX, layout.width + 400), layout.height))}
+                        disabled={saving || layout.width >= LAYOUT_MAX}
+                        className="rounded-lg bg-gray-100 px-2 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-40"
+                      >
+                        ↔ 横に広げる
+                      </button>
+                      <button
+                        onClick={() => run(() => resizeLayout(layout.width, Math.min(LAYOUT_MAX, layout.height + 400)))}
+                        disabled={saving || layout.height >= LAYOUT_MAX}
+                        className="rounded-lg bg-gray-100 px-2 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-40"
+                      >
+                        ↕ 縦に広げる
+                      </button>
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      1回で 400 ずつ広がります（最大 {LAYOUT_MAX}）。空きがないときは、テーブルを追加すると自動で下に広がります。狭めるときは「⚙️ この配置図の設定」から。
+                    </p>
+                  </div>
                   {selectedTable && (
                     <TableForm
                       key={selectedTable.id}
@@ -499,7 +540,7 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                 (editable || unassigned.length > 0) && <UnassignedPanel persons={unassigned} editable={editable} />
               )}
 
-              <Canvas layout={layout} onScale={setScale}>
+              <Canvas layout={layout} zoom={zoom} onZoom={setZoom} onScale={setScale}>
                 {layout.landmarks.map(l => (
                   <LandmarkBox key={l.id} landmark={l} scale={scale} placing={placing} selected={selected?.type === 'landmark' && selected.id === l.id} onSelect={() => setSelected({ type: 'landmark', id: l.id })} />
                 ))}
@@ -531,15 +572,23 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
 }
 
 // ===== 配置図（論理ピクセルの面を、画面の幅に合わせて縮小して表示） =====
-function Canvas({ layout, onScale, children }: { layout: SeatLayoutData; onScale: (s: number) => void; children: ReactNode }) {
+const ZOOMS = [0.3, 0.4, 0.5, 0.6, 0.75, 1]
+
+function Canvas({ layout, zoom, onZoom, onScale, children }: {
+  layout: SeatLayoutData
+  zoom: 'fit' | number
+  onZoom: (z: 'fit' | number) => void
+  onScale: (s: number) => void
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0)
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const update = () => {
-      // 小さすぎると読めないので 0.5 倍までにし、それ以上は横スクロールにする
-      const s = Math.max(0.5, Math.min(1, el.clientWidth / layout.width))
+      // 「幅に合わせる」は画面の幅に収まるまで縮める（小さすぎると読めないので 0.3 倍まで。それ以上は横スクロール）
+      const s = zoom === 'fit' ? Math.max(0.3, Math.min(1, el.clientWidth / layout.width)) : zoom
       setScale(s)
       onScale(s)
     }
@@ -547,26 +596,40 @@ function Canvas({ layout, onScale, children }: { layout: SeatLayoutData; onScale
     const ro = new ResizeObserver(update)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [layout.width, onScale])
+  }, [layout.width, zoom, onScale])
+
+  const step = (dir: 1 | -1) => {
+    const next = dir > 0 ? ZOOMS.find(z => z > scale + 0.001) : [...ZOOMS].reverse().find(z => z < scale - 0.001)
+    if (next) onZoom(next)
+  }
+  const btn = 'rounded-lg bg-gray-100 px-2.5 py-1 font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-40'
 
   return (
-    <div ref={ref} className="flex-1 w-full min-w-0 overflow-x-auto rounded-2xl border-2 border-gray-200 bg-white shadow-sm print:overflow-visible print:border-0 print:shadow-none">
-      {scale > 0 && (
-        <div style={{ width: layout.width * scale, height: layout.height * scale }} className="relative">
-          <div
-            className="absolute left-0 top-0 origin-top-left"
-            style={{
-              width: layout.width,
-              height: layout.height,
-              transform: `scale(${scale})`,
-              backgroundImage: 'radial-gradient(circle, #e5e7eb 1px, transparent 1px)',
-              backgroundSize: '20px 20px',
-            }}
-          >
-            {children}
+    <div className="flex-1 w-full min-w-0 space-y-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs print:hidden">
+        <span className="text-gray-500">表示 {Math.round(scale * 100)}%</span>
+        <button onClick={() => step(-1)} disabled={scale <= ZOOMS[0] + 0.001} className={btn} title="縮小">－</button>
+        <button onClick={() => step(1)} disabled={scale >= 1 - 0.001} className={btn} title="拡大">＋</button>
+        <button onClick={() => onZoom('fit')} disabled={zoom === 'fit'} className={btn}>幅に合わせる</button>
+      </div>
+      <div ref={ref} className="w-full overflow-x-auto rounded-2xl border-2 border-gray-200 bg-white shadow-sm print:overflow-visible print:border-0 print:shadow-none">
+        {scale > 0 && (
+          <div style={{ width: layout.width * scale, height: layout.height * scale }} className="relative">
+            <div
+              className="absolute left-0 top-0 origin-top-left"
+              style={{
+                width: layout.width,
+                height: layout.height,
+                transform: `scale(${scale})`,
+                backgroundImage: 'radial-gradient(circle, #e5e7eb 1px, transparent 1px)',
+                backgroundSize: '20px 20px',
+              }}
+            >
+              {children}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }
@@ -627,12 +690,12 @@ function TableBox({ table, scale, placing, assigning, selected, onSelect, occupa
         style={{ left: g.body.x, top: g.body.y, width: g.body.w, height: g.body.h }}
       >
         <span
-          className={`text-xs font-bold text-amber-950 px-1 max-w-full max-h-full overflow-hidden ${tall ? '' : 'truncate'}`}
+          className={`text-[11px] font-bold text-amber-950 px-1 max-w-full max-h-full overflow-hidden ${tall ? '' : 'truncate'}`}
           style={tall ? { writingMode: 'vertical-rl' } : undefined}
         >
           {table.name}
         </span>
-        <span className="text-[10px] text-amber-900">
+        <span className="text-[9px] text-amber-900">
           {count}/{table.seats}
           {table.memo && !tall ? ` ・${table.memo}` : ''}
         </span>

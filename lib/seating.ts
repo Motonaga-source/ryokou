@@ -86,11 +86,12 @@ export const isWheelchairSeat = (table: Pick<SeatTableData, 'seats' | 'wheelchai
   seatIndex >= table.seats - table.wheelchairSlots
 
 // ===== テーブルの大きさと席の位置（論理ピクセル） =====
-export const SEAT_W = 76
+// 席の枠は名前が2行で収まる大きさ。台・すき間は詰めて、テーブル全体を小さめにする
+export const SEAT_W = 70
 export const SEAT_H = 44
-const GAP = 4
-const BODY_H = 34
-const PAD = 6
+const GAP = 3
+const BODY_H = 30
+const PAD = 4
 
 export interface Box {
   x: number
@@ -128,10 +129,10 @@ export function tableGeometry(table: Pick<SeatTableData, 'shape' | 'seats'> & { 
 function roundGeometry(seats: number, rotation: number): TableGeometry {
   // 丸テーブル: 円周に席を並べる（席どうしが重ならない半径にする）。回すと1番の席の位置が回る
   const n = Math.max(1, seats)
-  const r = Math.max(70, (n * (SEAT_W + GAP)) / (2 * Math.PI))
+  const r = Math.max(60, (n * (SEAT_W + GAP)) / (2 * Math.PI))
   const size = 2 * r + SEAT_H + 2 * PAD
   const c = size / 2
-  const bodyR = Math.max(40, r - SEAT_H / 2 - 6)
+  const bodyR = Math.max(34, r - SEAT_H / 2 - 6)
   const start = -Math.PI / 2 + (rotation * Math.PI) / 180
   return {
     w: size + SEAT_W - SEAT_H,
@@ -211,13 +212,18 @@ export interface LayoutInput {
   height: number
 }
 
+// 配置図の大きさの範囲
+export const LAYOUT_MIN_W = 600
+export const LAYOUT_MIN_H = 400
+export const LAYOUT_MAX = 3000
+
 export function parseLayoutInput(body: Record<string, unknown>): LayoutInput | string {
   const name = text(body.name, 30)
   if (!name) return '配置図の名前を入力してください'
   const width = body.width === undefined ? 1200 : int(body.width)
   const height = body.height === undefined ? 800 : int(body.height)
-  if (!Number.isInteger(width) || width < 600 || width > 3000) return '幅は600〜3000で入力してください'
-  if (!Number.isInteger(height) || height < 400 || height > 3000) return '高さは400〜3000で入力してください'
+  if (!Number.isInteger(width) || width < LAYOUT_MIN_W || width > LAYOUT_MAX) return `幅は${LAYOUT_MIN_W}〜${LAYOUT_MAX}で入力してください`
+  if (!Number.isInteger(height) || height < LAYOUT_MIN_H || height > LAYOUT_MAX) return `高さは${LAYOUT_MIN_H}〜${LAYOUT_MAX}で入力してください`
   return { name, width, height }
 }
 

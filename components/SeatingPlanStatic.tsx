@@ -39,12 +39,12 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
                 style={{ left: g.body.x, top: g.body.y, width: g.body.w, height: g.body.h }}
               >
                 <span
-                  className={`max-w-full max-h-full overflow-hidden px-1 text-xs font-bold text-amber-950 ${tall ? '' : 'truncate'}`}
+                  className={`max-w-full max-h-full overflow-hidden px-1 text-[11px] font-bold text-amber-950 ${tall ? '' : 'truncate'}`}
                   style={tall ? { writingMode: 'vertical-rl' } : undefined}
                 >
                   {t.name}
                 </span>
-                <span className="text-[10px] text-amber-900">
+                <span className="text-[9px] text-amber-900">
                   {seated}/{t.seats}
                   {t.memo && !tall ? ` ・${t.memo}` : ''}
                 </span>
