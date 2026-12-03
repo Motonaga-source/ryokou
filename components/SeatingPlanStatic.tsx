@@ -24,12 +24,13 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
               className={`absolute flex items-center justify-center rounded-md border-2 text-center text-sm font-bold leading-tight ${kind.className}`}
               style={{ left: l.x, top: l.y, width: l.w, height: l.h }}
             >
-              <span className="px-1">{kind.icon} {l.label}</span>
+              <span className="px-1" style={l.h > l.w * 1.5 ? { writingMode: 'vertical-rl' } : undefined}>{kind.icon} {l.label}</span>
             </div>
           )
         })}
         {layout.tables.map(t => {
           const g = tableGeometry(t)
+          const tall = !g.body.round && g.body.h > g.body.w // 縦向きの台はテーブル名を縦書きにする
           const seated = g.seats.filter((_, i) => personAt(t.id, i)).length
           return (
             <div key={`t${t.id}`} className="absolute" style={{ left: t.x, top: t.y, width: g.w, height: g.h }}>
@@ -37,10 +38,15 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
                 className={`absolute flex flex-col items-center justify-center border-2 border-amber-700/60 bg-amber-100 text-center leading-tight ${g.body.round ? 'rounded-full' : 'rounded-md'}`}
                 style={{ left: g.body.x, top: g.body.y, width: g.body.w, height: g.body.h }}
               >
-                <span className="max-w-full truncate px-1 text-xs font-bold text-amber-950">{t.name}</span>
+                <span
+                  className={`max-w-full max-h-full overflow-hidden px-1 text-xs font-bold text-amber-950 ${tall ? '' : 'truncate'}`}
+                  style={tall ? { writingMode: 'vertical-rl' } : undefined}
+                >
+                  {t.name}
+                </span>
                 <span className="text-[10px] text-amber-900">
                   {seated}/{t.seats}
-                  {t.memo ? ` ・${t.memo}` : ''}
+                  {t.memo && !tall ? ` ・${t.memo}` : ''}
                 </span>
               </div>
               {g.seats.map((s, i) => {

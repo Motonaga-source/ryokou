@@ -29,6 +29,8 @@ import {
   TABLE_SHAPES,
   isWheelchairSeat,
   landmarkKindOf,
+  normalizeRotation,
+  rotatedPosition,
   tableGeometry,
   type SeatAssignmentData,
   type SeatLandmarkData,
@@ -166,6 +168,34 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
       ),
     }))
     await run(() => request(`/api/seating/${type === 'table' ? 'tables' : 'landmarks'}/${id}`, 'PUT', { x, y }))
+  }
+
+  // 90°回す（dir: 1 = 右回り、-1 = 左回り）。中心を軸に回す。配置図の中に収める・目盛りに合わせるのはサーバー側
+  const rotateItem = async (type: 'table' | 'landmark', id: number, dir: 1 | -1) => {
+    if (!layout) return
+    setBoard(prev => ({
+      ...prev,
+      layouts: prev.layouts.map(l => {
+        if (l.id !== layout.id) return l
+        if (type === 'table') {
+          return {
+            ...l,
+            tables: l.tables.map(t => {
+              if (t.id !== id) return t
+              const rotation = normalizeRotation(t.rotation + dir * 90)
+              return { ...t, rotation, ...rotatedPosition(t, tableGeometry(t), tableGeometry({ ...t, rotation }), l) }
+            }),
+          }
+        }
+        return {
+          ...l,
+          landmarks: l.landmarks.map(m =>
+            m.id !== id ? m : { ...m, w: m.h, h: m.w, ...rotatedPosition(m, m, { w: m.h, h: m.w }, l) }
+          ),
+        }
+      }),
+    }))
+    await run(() => request(`/api/seating/${type === 'table' ? 'tables' : 'landmarks'}/${id}`, 'PUT', { rotate: dir }))
   }
 
   // 新しいテーブル・目印を置く場所: 左上から順に、ほかのテーブル・目印と重ならない空き場所を探す
@@ -431,12 +461,13 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                         </button>
                       ))}
                     </div>
-                    <p className="text-xs text-gray-500">配置図の上のテーブル・目印はドラッグで動かせます。クリックすると下で編集できます。</p>
+                    <p className="text-xs text-gray-500">配置図の上のテーブル・目印はドラッグで動かせます。クリックすると下で編集・回転（↻ 90°ずつ）できます。</p>
                   </div>
                   {selectedTable && (
                     <TableForm
                       key={selectedTable.id}
                       table={selectedTable}
+                      onRotate={dir => rotateItem('table', selectedTable.id, dir)}
                       seatedCount={(n: number) => seated.filter(a => a.tableId === selectedTable.id && a.seatIndex >= n).length}
                       saving={saving}
                       onClose={() => setSelected(null)}
@@ -450,7 +481,9 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                   )}
                   {selectedLandmark && (
                     <LandmarkForm
-                      key={selectedLandmark.id}
+                      // 回すと幅と高さが入れ替わるので、入力欄も読み直す
+                      key={`${selectedLandmark.id}-${selectedLandmark.w}-${selectedLandmark.h}`}
+                      onRotate={dir => rotateItem('landmark', selectedLandmark.id, dir)}
                       landmark={selectedLandmark}
                       saving={saving}
                       onClose={() => setSelected(null)}
@@ -560,7 +593,8 @@ function LandmarkBox({ landmark: l, scale, placing, selected, onSelect }: {
       className={`absolute flex items-center justify-center rounded-lg border-2 text-center text-sm font-bold ${kind.className} ${placing ? 'cursor-move' : ''} ${selected ? 'ring-4 ring-rose-400' : ''}`}
       style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...dragStyle(transform, scale) }}
     >
-      <span className="px-1 leading-tight">
+      {/* 縦長の目印（回したレジ・壁など）は縦書きにする */}
+      <span className="px-1 leading-tight" style={l.h > l.w * 1.5 ? { writingMode: 'vertical-rl' } : undefined}>
         {kind.icon} {l.label}
       </span>
     </div>
@@ -579,6 +613,7 @@ function TableBox({ table, scale, placing, assigning, selected, onSelect, occupa
 }) {
   const { setNodeRef, listeners, attributes, transform } = useDraggable({ id: `table-${table.id}`, disabled: !placing })
   const g = tableGeometry(table)
+  const tall = !g.body.round && g.body.h > g.body.w // 縦向きの台
   return (
     <div
       ref={setNodeRef}
@@ -591,10 +626,15 @@ function TableBox({ table, scale, placing, assigning, selected, onSelect, occupa
         className={`absolute flex flex-col items-center justify-center border-2 border-amber-700/60 bg-amber-100 text-center leading-tight ${g.body.round ? 'rounded-full' : 'rounded-md'}`}
         style={{ left: g.body.x, top: g.body.y, width: g.body.w, height: g.body.h }}
       >
-        <span className="text-xs font-bold text-amber-950 px-1 truncate max-w-full">{table.name}</span>
+        <span
+          className={`text-xs font-bold text-amber-950 px-1 max-w-full max-h-full overflow-hidden ${tall ? '' : 'truncate'}`}
+          style={tall ? { writingMode: 'vertical-rl' } : undefined}
+        >
+          {table.name}
+        </span>
         <span className="text-[10px] text-amber-900">
           {count}/{table.seats}
-          {table.memo ? ` ・${table.memo}` : ''}
+          {table.memo && !tall ? ` ・${table.memo}` : ''}
         </span>
       </div>
       {g.seats.map((s, i) => (
@@ -750,8 +790,26 @@ function LayoutForm({ initial, saving, onSave, onCancel, onDelete }: {
   )
 }
 
-function TableForm({ table, seatedCount, saving, onSave, onDelete, onClose }: {
+function RotateButtons({ saving, onRotate, note }: { saving: boolean; onRotate: (dir: 1 | -1) => void; note: string }) {
+  return (
+    <div className="rounded-lg bg-rose-50 p-2 space-y-1">
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs font-semibold text-gray-600 mr-auto">向き</span>
+        <button type="button" onClick={() => onRotate(-1)} disabled={saving} className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-sm font-semibold text-rose-700 disabled:opacity-50" title="左に90°回す">
+          ↺ 左に回す
+        </button>
+        <button type="button" onClick={() => onRotate(1)} disabled={saving} className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-sm font-semibold text-rose-700 disabled:opacity-50" title="右に90°回す">
+          ↻ 右に回す
+        </button>
+      </div>
+      <p className="text-[11px] text-gray-500">{note}</p>
+    </div>
+  )
+}
+
+function TableForm({ table, seatedCount, saving, onSave, onDelete, onClose, onRotate }: {
   table: SeatTableData
+  onRotate: (dir: 1 | -1) => void
   seatedCount: (fromSeat: number) => number
   saving: boolean
   onSave: (body: Record<string, unknown>) => Promise<boolean>
@@ -808,6 +866,11 @@ function TableForm({ table, seatedCount, saving, onSave, onDelete, onClose }: {
         </label>
       </div>
       <p className="text-[11px] text-gray-500">車椅子枠は、席番号の大きいほうから割り当てられます（ピンクの席）。</p>
+      <RotateButtons
+        saving={saving}
+        onRotate={onRotate}
+        note={`いまの向き: ${table.rotation}°。押すとすぐ保存されます（座っている人はそのまま）。名前は横書きのままです。`}
+      />
       <label className="block">
         <span className="text-xs font-semibold text-gray-600">メモ</span>
         <input className={inputClass} value={form.memo} onChange={e => set('memo', e.target.value)} placeholder="例: 掘りごたつ" />
@@ -824,8 +887,9 @@ function TableForm({ table, seatedCount, saving, onSave, onDelete, onClose }: {
   )
 }
 
-function LandmarkForm({ landmark, saving, onSave, onDelete, onClose }: {
+function LandmarkForm({ landmark, saving, onSave, onDelete, onClose, onRotate }: {
   landmark: SeatLandmarkData
+  onRotate: (dir: 1 | -1) => void
   saving: boolean
   onSave: (body: Record<string, unknown>) => Promise<boolean>
   onDelete: () => void
@@ -871,6 +935,7 @@ function LandmarkForm({ landmark, saving, onSave, onDelete, onClose }: {
           <input type="number" min={20} step={10} className={inputClass} value={form.h} onChange={e => set('h', e.target.value)} />
         </label>
       </div>
+      <RotateButtons saving={saving} onRotate={onRotate} note="押すとすぐ保存されます（幅と高さが入れ替わります。文字は横書きのままです）。" />
       <div className="flex gap-2">
         <button type="submit" disabled={saving} className="flex-1 rounded-lg bg-rose-600 py-1.5 text-sm font-medium text-white disabled:opacity-50">
           保存

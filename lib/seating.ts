@@ -33,6 +33,7 @@ export interface SeatTableData {
   wheelchairSlots: number
   x: number
   y: number
+  rotation: number // 向き（時計回り 0/90/180/270）
   memo: string | null
 }
 
@@ -105,24 +106,75 @@ export interface TableGeometry {
   seats: Box[]
 }
 
-export function tableGeometry(table: Pick<SeatTableData, 'shape' | 'seats'>): TableGeometry {
+// テーブルの向き（時計回りの角度）。90°ずつ回す
+export const ROTATIONS = [0, 90, 180, 270] as const
+export const normalizeRotation = (deg: unknown) => {
+  const n = Math.round(Number(deg) / 90) * 90
+  return Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0
+}
+
+// テーブルの大きさと席の位置。rotation（0/90/180/270）で向きを変える
+// 名前を読めるように、席の枠は常に横長のまま（回すのは並び方と台の向きだけ）
+export function tableGeometry(table: Pick<SeatTableData, 'shape' | 'seats'> & { rotation?: number }): TableGeometry {
+  const rotation = normalizeRotation(table.rotation ?? 0)
+  if (table.shape === 'round') return roundGeometry(table.seats, rotation)
+  // 90°・270°は縦向きの形、180°・270°は 0°・90° を点対称に反転したもの
+  const g = rotation === 90 || rotation === 270 ? verticalGeometry(table) : horizontalGeometry(table)
+  if (rotation < 180) return g
+  const flip = (b: Box) => ({ ...b, x: g.w - b.x - b.w, y: g.h - b.y - b.h })
+  return { ...g, body: flip(g.body), seats: g.seats.map(flip) }
+}
+
+function roundGeometry(seats: number, rotation: number): TableGeometry {
+  // 丸テーブル: 円周に席を並べる（席どうしが重ならない半径にする）。回すと1番の席の位置が回る
+  const n = Math.max(1, seats)
+  const r = Math.max(70, (n * (SEAT_W + GAP)) / (2 * Math.PI))
+  const size = 2 * r + SEAT_H + 2 * PAD
+  const c = size / 2
+  const bodyR = Math.max(40, r - SEAT_H / 2 - 6)
+  const start = -Math.PI / 2 + (rotation * Math.PI) / 180
+  return {
+    w: size + SEAT_W - SEAT_H,
+    h: size,
+    body: { x: c - bodyR + (SEAT_W - SEAT_H) / 2, y: c - bodyR, w: bodyR * 2, h: bodyR * 2, round: true },
+    seats: Array.from({ length: n }, (_, i) => {
+      const a = start + (2 * Math.PI * i) / n
+      return { x: c + r * Math.cos(a) - SEAT_H / 2, y: c + r * Math.sin(a) - SEAT_H / 2, w: SEAT_W, h: SEAT_H }
+    }),
+  }
+}
+
+// 縦向き（90°）: 0°の形を時計回りに回した並び。上の列 → 右の列、下の列 → 左の列、左端 → 上端
+function verticalGeometry(table: Pick<SeatTableData, 'shape' | 'seats'>): TableGeometry {
   const n = Math.max(1, table.seats)
-  if (table.shape === 'round') {
-    // 丸テーブル: 円周に席を並べる（席どうしが重ならない半径にする）
-    const r = Math.max(70, (n * (SEAT_W + GAP)) / (2 * Math.PI))
-    const size = 2 * r + SEAT_H + 2 * PAD
-    const c = size / 2
-    const bodyR = Math.max(40, r - SEAT_H / 2 - 6)
+  const step = SEAT_H + GAP
+  if (table.shape === 'counter') {
+    // カウンター: 右に台、左に1列で座る
+    const h = n * SEAT_H + (n - 1) * GAP + 2 * PAD
     return {
-      w: size + SEAT_W - SEAT_H,
-      h: size,
-      body: { x: c - bodyR + (SEAT_W - SEAT_H) / 2, y: c - bodyR, w: bodyR * 2, h: bodyR * 2, round: true },
-      seats: Array.from({ length: n }, (_, i) => {
-        const a = -Math.PI / 2 + (2 * Math.PI * i) / n
-        return { x: c + r * Math.cos(a) - SEAT_H / 2, y: c + r * Math.sin(a) - SEAT_H / 2, w: SEAT_W, h: SEAT_H }
-      }),
+      w: PAD + SEAT_W + GAP + BODY_H + PAD,
+      h,
+      body: { x: PAD + SEAT_W + GAP, y: PAD, w: BODY_H, h: h - 2 * PAD },
+      seats: Array.from({ length: n }, (_, i) => ({ x: PAD, y: PAD + i * step, w: SEAT_W, h: SEAT_H })),
     }
   }
+  const rows = Math.max(1, Math.ceil(n / 2))
+  const h = rows * SEAT_H + (rows - 1) * GAP + 2 * PAD
+  const bodyX = PAD + SEAT_W + GAP
+  return {
+    w: bodyX + BODY_H + GAP + SEAT_W + PAD,
+    h,
+    body: { x: bodyX, y: PAD, w: BODY_H, h: h - 2 * PAD },
+    seats: Array.from({ length: n }, (_, i) => {
+      const top = i < rows
+      const row = top ? i : i - rows
+      return { x: top ? bodyX + BODY_H + GAP : PAD, y: PAD + row * step, w: SEAT_W, h: SEAT_H }
+    }),
+  }
+}
+
+function horizontalGeometry(table: Pick<SeatTableData, 'shape' | 'seats'>): TableGeometry {
+  const n = Math.max(1, table.seats)
   if (table.shape === 'counter') {
     // カウンター: 上に台、下に1列で座る
     const w = n * SEAT_W + (n - 1) * GAP + 2 * PAD
@@ -202,6 +254,22 @@ export function parseLandmarkInput(body: Record<string, unknown>): LandmarkInput
   const h = body.h === undefined ? 60 : int(body.h)
   if (!Number.isInteger(w) || w < 20 || w > 3000 || !Number.isInteger(h) || h < 20 || h > 3000) return '目印の大きさは20〜3000で入力してください'
   return { kind: String(body.kind), label, w, h }
+}
+
+// 回したあとの位置: 中心を軸に回す（大きさの差の半分だけずらす）。ずれは 0 に向けて切り捨てるので、
+// 右に回して左に戻すと元の位置に戻る。目盛りには合わせず、配置図の中に収めるだけ
+export function rotatedPosition(
+  pos: { x: number; y: number },
+  before: { w: number; h: number },
+  after: { w: number; h: number },
+  layout: { width: number; height: number }
+) {
+  const x = pos.x + Math.trunc((before.w - after.w) / 2)
+  const y = pos.y + Math.trunc((before.h - after.h) / 2)
+  return {
+    x: clamp(x, 0, Math.max(0, Math.floor(layout.width - after.w))),
+    y: clamp(y, 0, Math.max(0, Math.floor(layout.height - after.h))),
+  }
 }
 
 // 位置（配置図の中に収める。目盛りに合わせる）

@@ -4,7 +4,7 @@ import type { SeatingResponse } from '@/lib/seating'
 
 // イベントの席レイアウトを丸ごと読み込む（配置図・テーブル・目印・割り当て・参加者）
 export async function loadSeating(tripId: number): Promise<SeatingResponse> {
-  const tableSelect = { id: true, layoutId: true, name: true, shape: true, seats: true, wheelchairSlots: true, x: true, y: true, memo: true }
+  const tableSelect = { id: true, layoutId: true, name: true, shape: true, seats: true, wheelchairSlots: true, x: true, y: true, rotation: true, memo: true }
   const [layouts, assignments, participants] = await Promise.all([
     prisma.seatLayout.findMany({
       where: { tripId },

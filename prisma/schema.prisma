@@ -494,6 +494,7 @@ model SeatTable {
   wheelchairSlots Int     @default(0)
   x               Int     @default(0)
   y               Int     @default(0)
+  rotation        Int     @default(0) // 向き（時計回りの角度 0/90/180/270。席の並び方と台の向きが変わる）
   memo            String?
 
   trip        Trip             @relation(fields: [tripId], references: [id], onDelete: Cascade)
