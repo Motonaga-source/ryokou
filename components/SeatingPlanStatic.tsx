@@ -32,6 +32,7 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
           const g = tableGeometry(t)
           const tall = !g.body.round && g.body.h > g.body.w // 縦向きの台はテーブル名を縦書きにする
           const seated = g.seats.filter((_, i) => personAt(t.id, i)).length
+          const seniors = g.seats.filter((_, i) => personAt(t.id, i)?.isSenior).length
           return (
             <div key={`t${t.id}`} className="absolute" style={{ left: t.x, top: t.y, width: g.w, height: g.h }}>
               <div
@@ -46,6 +47,7 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
                 </span>
                 <span className="text-[9px] text-amber-900">
                   {seated}/{t.seats}
+                  {seniors > 0 && <b className="text-emerald-800"> ・65+ {seniors}</b>}
                   {t.memo && !tall ? ` ・${t.memo}` : ''}
                 </span>
               </div>
@@ -73,6 +75,18 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
                   </div>
                 )
               })}
+              {/* 65歳以上の印（席の右上に重ねる） */}
+              {g.seats.map((s, i) =>
+                personAt(t.id, i)?.isSenior ? (
+                  <span
+                    key={`s${i}`}
+                    className="absolute rounded bg-emerald-600 px-0.5 text-[8px] font-bold leading-tight text-white"
+                    style={{ left: s.x + s.w - 16, top: s.y - 6 }}
+                  >
+                    65+
+                  </span>
+                ) : null
+              )}
             </div>
           )
         })}

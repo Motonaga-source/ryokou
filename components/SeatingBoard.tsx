@@ -107,6 +107,7 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
   // 車椅子の配慮（警告）
   const wcSeatCount = (layout?.tables ?? []).reduce((n, t) => n + t.wheelchairSlots, 0)
   const wcUsers = board.persons.filter(p => p.isWheelchair)
+  const seniorCount = board.persons.filter(p => p.isSenior).length // 65歳以上（「🥤 ドリンク」で入力）
   const wcOnNormal = seated.filter(a => personById.get(a.personId)!.isWheelchair && !isWheelchairSeat(tableById.get(a.tableId)!, a.seatIndex))
   const normalOnWc = seated.filter(a => !personById.get(a.personId)!.isWheelchair && isWheelchairSeat(tableById.get(a.tableId)!, a.seatIndex))
   const warnSeat = (a: SeatAssignmentData | undefined) => !!a && (wcOnNormal.includes(a) || normalOnWc.includes(a))
@@ -414,6 +415,11 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                 ♿ 車椅子利用 {wcUsers.length}名 ／ 車椅子枠 {wcSeatCount}
                 {wcUsers.length > wcSeatCount && '（枠が足りません）'}
               </span>
+              {seniorCount > 0 && (
+                <span className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-emerald-800">
+                  <b>65+</b> 65歳以上 {seniorCount}名 ／ 着席 {seated.filter(a => personById.get(a.personId)!.isSenior).length}名
+                </span>
+              )}
             </div>
             {placing && duplicateTables.length > 0 && (
               <div className="rounded-xl border-2 border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800 space-y-1.5 print:hidden">
@@ -558,6 +564,7 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                       return a ? { person: personById.get(a.personId)!, warn: warnSeat(a) } : null
                     }}
                     count={seated.filter(a => a.tableId === t.id).length}
+                    seniors={seated.filter(a => a.tableId === t.id && personById.get(a.personId)!.isSenior).length}
                   />
                 ))}
               </Canvas>
@@ -664,7 +671,7 @@ function LandmarkBox({ landmark: l, scale, placing, selected, onSelect }: {
   )
 }
 
-function TableBox({ table, scale, placing, assigning, selected, onSelect, occupantOf, count }: {
+function TableBox({ table, scale, placing, assigning, selected, onSelect, occupantOf, count, seniors }: {
   table: SeatTableData
   scale: number
   placing: boolean
@@ -673,6 +680,7 @@ function TableBox({ table, scale, placing, assigning, selected, onSelect, occupa
   onSelect: () => void
   occupantOf: (seatIndex: number) => { person: SeatPerson; warn: boolean } | null
   count: number
+  seniors: number // このテーブルに座っている 65歳以上の人数
 }) {
   const { setNodeRef, listeners, attributes, transform } = useDraggable({ id: `table-${table.id}`, disabled: !placing })
   const g = tableGeometry(table)
@@ -697,6 +705,7 @@ function TableBox({ table, scale, placing, assigning, selected, onSelect, occupa
         </span>
         <span className="text-[9px] text-amber-900">
           {count}/{table.seats}
+          {seniors > 0 && <b className="text-emerald-800"> ・65+ {seniors}</b>}
           {table.memo && !tall ? ` ・${table.memo}` : ''}
         </span>
       </div>
@@ -725,7 +734,10 @@ function Seat({ table, index, box, assigning, placing, occupant }: {
       title={wc ? '車椅子枠' : undefined}
     >
       {occupant ? (
-        <SeatedPerson person={occupant.person} draggable={assigning} wcSeat={wc} />
+        <>
+          <SeatedPerson person={occupant.person} draggable={assigning} wcSeat={wc} />
+          {occupant.person.isSenior && <SeniorMark />}
+        </>
       ) : (
         <div
           className={`flex h-full w-full items-center justify-center rounded-md border-2 border-dashed text-[11px] ${
@@ -736,6 +748,15 @@ function Seat({ table, index, box, assigning, placing, occupant }: {
         </div>
       )}
     </div>
+  )
+}
+
+// 65歳以上の印（席の右上に重ねる。名前の幅は減らさない）
+function SeniorMark() {
+  return (
+    <span title="65歳以上" className="pointer-events-none absolute -right-1 -top-1.5 z-10 rounded bg-emerald-600 px-0.5 text-[8px] font-bold leading-tight text-white">
+      65+
+    </span>
   )
 }
 

@@ -18,9 +18,12 @@ export async function loadSeating(tripId: number): Promise<SeatingResponse> {
     prisma.seatAssignment.findMany({ where: { tripId }, select: { layoutId: true, tableId: true, seatIndex: true, personId: true } }),
     prisma.tripParticipation.findMany({
       where: { tripId, status: '参加' },
-      select: { person: { select: { id: true, name: true, role: true, gender: true, facility: true, isWheelchair: true, isFishNG: true } } },
+      select: {
+        isSenior: true,
+        person: { select: { id: true, name: true, role: true, gender: true, facility: true, isWheelchair: true, isFishNG: true } },
+      },
       orderBy: { personId: 'asc' },
     }),
   ])
-  return { layouts, assignments, persons: participants.map(p => p.person) }
+  return { layouts, assignments, persons: participants.map(p => ({ ...p.person, isSenior: p.isSenior })) }
 }

@@ -73,6 +73,7 @@ export interface SeatPerson {
   facility: string | null
   isWheelchair: boolean
   isFishNG: boolean
+  isSenior: boolean // 65歳以上（このイベントの参加情報。「🥤 ドリンク」で入力）
 }
 
 export interface SeatingResponse {

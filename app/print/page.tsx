@@ -19,6 +19,8 @@ import { loadTransport } from '@/lib/transport-server'
 import { slotKindOf, type TransportResponse } from '@/lib/transport'
 import { loadSeating } from '@/lib/seating-server'
 import { isWheelchairSeat, type SeatingResponse, type SeatPerson } from '@/lib/seating'
+import { loadDrinks } from '@/lib/drinks-server'
+import { UNANSWERED, countDrinks, countSeniors, groupDrinks, type DrinkGroup, type DrinksResponse } from '@/lib/drinks'
 
 export const metadata: Metadata = { title: '印刷用まとめ | 旅行管理システム' }
 
@@ -44,9 +46,10 @@ export default async function PrintPage() {
   const days = eventDays(event)
   // 選択中のイベントで ON の機能のページだけを印刷する
   const modules = event.modules
-  const [transport, seating] = await Promise.all([
+  const [transport, seating, drinks] = await Promise.all([
     modules.includes('transport') ? loadTransport(TRIP_ID) : null,
     modules.includes('seating') ? loadSeating(TRIP_ID) : null,
+    modules.includes('drinks') ? loadDrinks(TRIP_ID) : null,
   ])
   const [trip, personRows, schedules, supplies, vehicles, pickups, busSeats, cars, rooms, teams, bathing, banquet, lunchTables, lunchSeats] =
     await Promise.all([
@@ -373,6 +376,7 @@ export default async function PrintPage() {
         ) },
         { key: 'transport', title: '送迎表', node: (title: string) => <TransportPrint title={title} data={transport} /> },
         { key: 'seating', title: '席レイアウト', landscape: true, node: (title: string) => <SeatingPrint title={title} data={seating} /> },
+        { key: 'drinks', title: 'ドリンク（最初の1杯目）', node: (title: string) => <DrinksPrint title={title} data={drinks} /> },
       ])}
     </div>
   )
@@ -381,7 +385,7 @@ export default async function PrintPage() {
 // ===== 印刷するページの並べ方 =====
 
 // 印刷の並び順（メニューの並び順とは別に固定。滋賀1泊旅行の印刷用まとめの順番を保つ）
-const PRINT_ORDER = ['schedule', 'supplies', 'pickup', 'transport', 'bus', 'rooms', 'teams', 'bathing', 'banquet', 'lunch', 'seating']
+const PRINT_ORDER = ['schedule', 'supplies', 'pickup', 'transport', 'bus', 'rooms', 'teams', 'bathing', 'banquet', 'lunch', 'seating', 'drinks']
 // 同じ番号を使うページ（部屋割りと班分けは「⑤」でひとまとまり）
 const SHARED_NUMBER: Record<string, string> = { teams: 'rooms' }
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
@@ -493,6 +497,7 @@ function SeatingPrint({ title, data }: { title: string; data: SeatingResponse | 
     )
   }
   const wheelchairUsers = data.persons.filter(p => p.isWheelchair).length
+  const seniors = data.persons.filter(p => p.isSenior).length
   return (
     <>
       {data.layouts.map(layout => {
@@ -517,6 +522,7 @@ function SeatingPrint({ title, data }: { title: string; data: SeatingResponse | 
                 着席 {seatedIds.size}/{data.persons.length}名　♿ 車椅子利用 {wheelchairUsers}名 ／ 車椅子枠 {slots}
                 {wheelchairUsers > slots && <b className="ml-1">（{wheelchairUsers - slots}名分不足）</b>}
                 {mismatches > 0 && <b className="ml-1">⚠️ 車椅子枠と合っていない席 {mismatches}</b>}
+                {seniors > 0 && <span className="ml-3">65+ 65歳以上 {seniors}名（着席 {[...seatMap.values()].filter(p => p.isSenior).length}名）</span>}
               </p>
               <div className="print:hidden">
                 <SeatingPlanStatic layout={layout} personAt={personAt} zoom={Math.min(1, PREVIEW_W / layout.width)} />
@@ -529,12 +535,83 @@ function SeatingPrint({ title, data }: { title: string; data: SeatingResponse | 
                   席が決まっていない参加者（{notSeated.length}名）：{sortPersons(notSeated).map(p => p.name).join('、')}
                 </p>
               )}
-              <p className="mt-1 text-[10px] text-gray-600">ピンクの点線は車椅子枠の席、⚠️ は車椅子の方と席の種類が合っていない席です。</p>
+              <p className="mt-1 text-[10px] text-gray-600">
+                ピンクの点線は車椅子枠の席、⚠️ は車椅子の方と席の種類が合っていない席です。{seniors > 0 && '緑の「65+」は 65歳以上の方です。'}
+              </p>
             </Section>
           </div>
         )
       })}
     </>
+  )
+}
+
+// ===== ドリンク（最初の1杯目）: 全体の合計 → テーブル別 → 席が決まっていない人（施設別）。A4 縦 =====
+function DrinksPrint({ title, data }: { title: string; data: DrinksResponse | null }) {
+  if (!data) return null
+  const seniors = countSeniors(data.persons)
+  const groups = groupDrinks(data)
+  const summary = (list: DrinkGroup['members']) =>
+    countDrinks(list.map(m => m.person), data.options).map(c => `${c.label} ${c.count}`).join('・')
+  const rows = (list: DrinkGroup[], table: boolean) =>
+    list.map(g => {
+      const persons = g.members.map(m => m.person)
+      const s = countSeniors(persons)
+      return (
+        <tr key={g.key} className="print-avoid-break align-top">
+          <Td className="font-bold whitespace-nowrap">
+            {g.title}
+            <div className="text-[9px] font-normal">{persons.length}名</div>
+          </Td>
+          <Td className="font-bold">{summary(g.members)}</Td>
+          <Td className="text-center font-bold whitespace-nowrap">{s.total > 0 ? `${s.total}名` : '—'}</Td>
+          <Td className="text-[10px]">
+            {g.members
+              .map(({ person: p, seatIndex }) => `${table && seatIndex !== null ? `${seatIndex + 1}.` : ''}${p.name}${p.isSenior ? '(65+)' : ''}：${p.firstDrink ?? UNANSWERED}`)
+              .join('　')}
+          </Td>
+        </tr>
+      )
+    })
+  const head = (first: string) => (
+    <thead>
+      <tr className="bg-gray-100">
+        <Th className="w-24">{first}</Th>
+        <Th className="w-[28%]">1杯目（杯数）</Th>
+        <Th className="w-16 whitespace-nowrap">65歳以上</Th>
+        <Th>席・名前：1杯目</Th>
+      </tr>
+    </thead>
+  )
+  return (
+    <Section title={title}>
+      <p className="text-[12px] mb-1">
+        <b>全体</b>（参加 {data.persons.length}名）：<b>{countDrinks(data.persons, data.options, true).map(c => `${c.label} ${c.count}`).join('・') || '（選択肢なし）'}</b>
+      </p>
+      <p className="text-[12px] mb-2">
+        <b>65歳以上 {seniors.total}名</b>（利用者 {seniors.user}名・スタッフ {seniors.staff}名）
+      </p>
+      {groups.map(g => (
+        <div key={g.layoutId ?? 'none'} className="space-y-2">
+          {g.layoutName && groups.length > 1 && <SubHeading>{g.layoutName}</SubHeading>}
+          {g.tables.length > 0 && (
+            <table className="w-full border-collapse text-[11px]">
+              {head('テーブル')}
+              <tbody>{rows(g.tables, true)}</tbody>
+            </table>
+          )}
+          {g.unseated.length > 0 && (
+            <>
+              <p className="text-[11px] font-bold mt-2">{g.layoutId === null ? '施設別' : '席が決まっていない人（施設別）'}</p>
+              <table className="w-full border-collapse text-[11px]">
+                {head('施設')}
+                <tbody>{rows(g.unseated, false)}</tbody>
+              </table>
+            </>
+          )}
+        </div>
+      ))}
+    </Section>
   )
 }
 

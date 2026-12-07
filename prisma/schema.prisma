@@ -26,6 +26,7 @@ model Trip {
   sortOrder   Int      @default(0)        // イベント切り替えの並び順
   modules     String[] @default([])       // このイベントで使う機能のキー（lib/modules.ts。例: "persons", "pickup"）
   dashboardNotes String?                  // ダッシュボードの「重要な注意事項」（1行1項目。**太字** が使える）
+  drinkOptions   String[] @default([])    // 「🥤 ドリンク」: このイベントの最初の1杯目の選択肢（この順で表示・集計）
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -129,6 +130,8 @@ model TripParticipation {
   wheelchairSource String? // 車椅子の出所: "グレイス貸出" | "持参"
   allowanceManagementType     String?  // 小遣いの管理区分: "STAFF"（スタッフ管理）| "USER"（本人管理）| "SELF"（自己管理・法人準備なし）
   allowanceRequiresCollection Boolean  @default(false) // 小遣いの事後回収（お釣り・レシート等）が必要か
+  firstDrink   String?  // 「🥤 ドリンク」: 最初の1杯目（選択肢の文字、または「その他」の自由入力。未回答は null）
+  isSenior     Boolean  @default(false) // 65歳以上（生年月日は持たず、イベントごとにチェックで付ける）
 
   trip   Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
