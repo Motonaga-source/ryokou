@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { EVENTS_ADMIN_ITEM, MENU_ORDER_ADMIN_ITEM, PARTICIPATION_ADMIN_ITEM, ROLL_CALL_ADMIN_ITEM } from '@/lib/menu'
 import { useMenuItems } from '@/lib/useMenuOrder'
@@ -15,7 +15,6 @@ const VIEW_ONLY_KEY = 'readonly-view-event'
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
   const { event, readOnly } = useCurrentEvent()
   const { menuEnabled, modules } = useModules()
@@ -61,8 +60,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' })
-    router.push('/admin/login')
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null)
+    // ページを読み込み直す（ページ内の移動だと、ログイン中に覚えた管理画面のデータが残るため）
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 意図的にページを読み込み直す
+    window.location.assign('/admin/login')
   }
 
   return (

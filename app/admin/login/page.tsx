@@ -1,34 +1,44 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+
+// ログイン後に開くページ（?next= の管理画面。外部の URL やログイン画面自身は使わない）
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get('next') ?? ''
+  return next.startsWith('/admin') && !next.startsWith('/admin/login') && !next.startsWith('//') ? next : '/admin'
+}
 
 export default function LoginPage() {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const router = useRouter()
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setError('')
 
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, password }),
-    })
-
-    if (res.ok) {
-      router.push('/admin')
-      router.refresh()
-    } else {
-      const data = await res.json()
-      setError(data.error || 'ログインに失敗しました')
-      setLoading(false)
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, password }),
+      })
+      if (res.ok) {
+        // ページを読み込み直して管理画面を開く。
+        // ページ内の移動（router.push）だと、ログイン前に覚えた「/admin → ログイン画面」の転送が使われてしまい、
+        // ログイン画面に戻って「ログイン中...」のまま止まることがあった（一般画面の「管理画面へ（編集）」から来たとき）
+        window.location.assign(nextPath())
+        return
+      }
+      const data = await res.json().catch(() => null)
+      setError(data?.error || `ログインに失敗しました（${res.status}）。もう一度お試しください`)
+    } catch {
+      setError('通信に失敗しました。電波の良い所でもう一度お試しください')
     }
+    setLoading(false)
   }
 
   return (
@@ -82,9 +92,9 @@ export default function LoginPage() {
           </button>
         </form>
         <div className="mt-6 text-center">
-          <a href="/" className="text-sm text-indigo-600 hover:underline">
+          <Link href="/" className="text-sm text-indigo-600 hover:underline">
             ← 閲覧専用画面に戻る
-          </a>
+          </Link>
         </div>
       </div>
     </div>

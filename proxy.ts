@@ -29,7 +29,13 @@ export async function proxy(request: NextRequest) {
     }
 
     if (!isValid) {
-      return NextResponse.redirect(new URL('/admin/login', request.url))
+      // ログイン後に、開こうとしていた管理画面へ戻れるようにする（?next=）
+      const login = new URL('/admin/login', request.url)
+      const search = new URLSearchParams(request.nextUrl.search)
+      search.delete('_rsc') // ページ内の移動のときに付く内部用のパラメータは除く
+      const query = search.toString()
+      login.searchParams.set('next', path + (query ? `?${query}` : ''))
+      return NextResponse.redirect(login)
     }
   }
 
