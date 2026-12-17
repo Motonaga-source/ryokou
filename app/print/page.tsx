@@ -96,7 +96,7 @@ export default async function PrintPage() {
   const dateLabel = trip ? (md(trip.startDate) === md(trip.endDate) ? md(trip.startDate) : `${md(trip.startDate)} 〜 ${md(trip.endDate)}`) : ''
 
   return (
-    <div className="max-w-[210mm] mx-auto bg-white text-black p-[10mm] print:p-0 print:max-w-none text-[12px] leading-snug">
+    <div className="print-a4-portrait max-w-[210mm] mx-auto bg-white text-black p-[10mm] print:p-0 print:max-w-none text-[12px] leading-snug">
       <PrintButton />
 
       <header className="mb-4 border-b-2 border-black pb-2">

@@ -1,9 +1,15 @@
 ﻿@import "tailwindcss";
 
 @media print {
+  /* 用紙の向き・大きさは指定しない（各画面の「画面を印刷」で、印刷設定から縦・横を選べるようにする）。
+     size を指定すると Chrome / Edge の印刷設定から「レイアウト（縦／横）」が消える */
   @page {
-    size: A4 portrait;
     margin: 10mm;
+  }
+
+  /* 印刷用まとめ（/print）だけは A4 縦に固定する（横向きのページは .print-landscape-page で切り替える） */
+  .print-a4-portrait {
+    page: a4-portrait;
   }
 
   /* 車椅子のピンクやバッジなどの背景色を白抜けさせずに印刷 */
@@ -63,6 +69,11 @@
 .print-avoid-break {
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+@page a4-portrait {
+  size: A4 portrait;
+  margin: 10mm;
 }
 
 /* 横向きで印刷するページ（/print の昼食席順）。A4横の印字幅 = 297mm - 余白8mm×2 = 281mm ≒ 1062px */
