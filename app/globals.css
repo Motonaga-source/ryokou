@@ -82,10 +82,20 @@
   margin: 8mm;
 }
 
+/* /print の席レイアウトで、縦長の配置図を A4 縦1枚に載せるページ（横向きのページと同じく、前後は自動で改ページされる） */
+@page seating-portrait {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
 @media print {
   /* 名前付きページが切り替わるので前後は自動で改ページされる（break-after を付けると末尾に白紙が1枚増える） */
   .print-landscape-page {
     page: lunch-landscape;
+    break-before: page;
+  }
+  .print-portrait-page {
+    page: seating-portrait;
     break-before: page;
   }
 }

@@ -1,21 +1,38 @@
 // 席レイアウトの配置図（閲覧・印刷用。ドラッグなし・サーバーでも描ける）
 // 座標は lib/seating.ts の論理ピクセル。縮小は呼び出し側で zoom を指定する
-import { isWheelchairSeat, landmarkKindOf, tableGeometry, type SeatLayoutData, type SeatPerson } from '@/lib/seating'
+// crop: テーブル・目印がない周りの余白を切り落として、使っている範囲だけを描く（印刷で大きく載せるため）
+import { contentBounds, isWheelchairSeat, landmarkKindOf, tableGeometry, type SeatLayoutData, type SeatPerson } from '@/lib/seating'
 
 const personColor = (p: SeatPerson) =>
   p.isWheelchair ? 'bg-pink-100 border-pink-400' : p.role === 'STAFF' ? 'bg-blue-100 border-blue-300' : 'bg-white border-gray-500'
 
-export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
-  layout: SeatLayoutData
-  personAt: (tableId: number, seatIndex: number) => SeatPerson | null
-  zoom?: number
-}) {
+type PersonAt = (tableId: number, seatIndex: number) => SeatPerson | null
+
+// 印刷のときに、配置図（使っている範囲）を用紙の幅と高さに合わせて拡大・縮小して描く。
+// 用紙の向き・大きさは印刷設定で決まるので、SVG の viewBox で縦横比を保ったまま枠いっぱいに合わせる
+// maxHeight: 配置図に使える高さ（画面の見出し・配置図名・余白の分 約40mm を引いた残り。印刷では 100vh が用紙の印字範囲の高さになる）
+export function SeatingPlanFit({ layout, personAt, maxHeight = 'calc(100vh - 40mm)' }: { layout: SeatLayoutData; personAt: PersonAt; maxHeight?: string }) {
+  const b = contentBounds(layout)
   return (
-    <div style={{ width: layout.width * zoom, height: layout.height * zoom }} className="overflow-hidden">
-      <div
-        className="relative border-2 border-gray-500 bg-white"
-        style={{ width: layout.width, height: layout.height, zoom }}
-      >
+    <svg viewBox={`0 0 ${b.w} ${b.h}`} preserveAspectRatio="xMidYMin meet" className="block h-auto w-full" style={{ maxHeight }}>
+      <foreignObject x={0} y={0} width={b.w} height={b.h}>
+        <SeatingPlanStatic layout={layout} personAt={personAt} crop />
+      </foreignObject>
+    </svg>
+  )
+}
+
+export default function SeatingPlanStatic({ layout, personAt, zoom = 1, crop = false }: {
+  layout: SeatLayoutData
+  personAt: PersonAt
+  zoom?: number
+  crop?: boolean
+}) {
+  const b = crop ? contentBounds(layout) : { x: 0, y: 0, w: layout.width, h: layout.height }
+  return (
+    <div style={{ width: b.w * zoom, height: b.h * zoom }} className="overflow-hidden">
+      <div className="relative overflow-hidden border-2 border-gray-500 bg-white" style={{ width: b.w, height: b.h, zoom }}>
+        <div className="absolute" style={{ left: -b.x, top: -b.y, width: layout.width, height: layout.height }}>
         {layout.landmarks.map(l => {
           const kind = landmarkKindOf(l.kind)
           return (
@@ -90,6 +107,7 @@ export default function SeatingPlanStatic({ layout, personAt, zoom = 1 }: {
             </div>
           )
         })}
+        </div>
       </div>
     </div>
   )

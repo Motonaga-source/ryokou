@@ -263,6 +263,24 @@ export function parseLandmarkInput(body: Record<string, unknown>): LandmarkInput
   return { kind: String(body.kind), label, w, h }
 }
 
+// 配置図のうち、テーブル・目印がある範囲（周りに margin の余白。配置図の外には出さない）。印刷で余白を切り落とすのに使う
+// 何もない配置図は全体を返す
+export function contentBounds(layout: Pick<SeatLayoutData, 'width' | 'height' | 'tables' | 'landmarks'>, margin = 20): Box {
+  const boxes: Box[] = [
+    ...layout.tables.map(t => {
+      const g = tableGeometry(t)
+      return { x: t.x, y: t.y, w: g.w, h: g.h }
+    }),
+    ...layout.landmarks.map(l => ({ x: l.x, y: l.y, w: l.w, h: l.h })),
+  ]
+  if (boxes.length === 0) return { x: 0, y: 0, w: layout.width, h: layout.height }
+  const x = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.x)) - margin))
+  const y = Math.max(0, Math.floor(Math.min(...boxes.map(b => b.y)) - margin))
+  const right = Math.min(layout.width, Math.ceil(Math.max(...boxes.map(b => b.x + b.w)) + margin))
+  const bottom = Math.min(layout.height, Math.ceil(Math.max(...boxes.map(b => b.y + b.h)) + margin))
+  return { x, y, w: Math.max(1, right - x), h: Math.max(1, bottom - y) }
+}
+
 // 回したあとの位置: 中心を軸に回す（大きさの差の半分だけずらす）。ずれは 0 に向けて切り捨てるので、
 // 右に回して左に戻すと元の位置に戻る。目盛りには合わせず、配置図の中に収めるだけ
 export function rotatedPosition(

@@ -18,7 +18,7 @@ import { dayLabel, eventDays } from '@/lib/event-shared'
 import { loadTransport } from '@/lib/transport-server'
 import { slotKindOf, type TransportResponse } from '@/lib/transport'
 import { loadSeating } from '@/lib/seating-server'
-import { isWheelchairSeat, type SeatingResponse, type SeatPerson } from '@/lib/seating'
+import { contentBounds, isWheelchairSeat, type SeatingResponse, type SeatPerson } from '@/lib/seating'
 import { loadDrinks } from '@/lib/drinks-server'
 import { UNANSWERED, countDrinks, countSeniors, groupDrinks, type DrinkGroup, type DrinksResponse } from '@/lib/drinks'
 
@@ -478,11 +478,16 @@ function TransportPrint({ title, data }: { title: string; data: TransportRespons
   )
 }
 
-// ===== 席レイアウト（汎用）: 配置図ごとに A4 横向き1枚。用紙の幅・高さに合わせて縮小する =====
-// 画面のプレビューは A4 縦の印字幅（190mm ≒ 718px）、印刷は A4 横の印字幅 281mm ≒ 1062px・高さ 194mm ≒ 733px から見出し・注記の分（約150px）を引いた高さ
+// ===== 席レイアウト（汎用）: 配置図ごとに A4 1枚。テーブル・目印がある範囲だけを、用紙に合わせて拡大・縮小する =====
+// 用紙の向きは、配置図を大きく載せられるほう（横長の配置図は横、縦長・正方形に近い配置図は縦）を自動で選ぶ
+// 画面のプレビューは A4 縦の印字幅（190mm ≒ 718px）
+// 横: 印字幅 281mm ≒ 1062px・高さ 194mm ≒ 733px、縦: 印字幅 190mm ≒ 718px・高さ 277mm ≒ 1047px。高さは見出し・注記の分（約150〜170px）を引く
 const PREVIEW_W = 718
 const LANDSCAPE_W = 1062
 const LANDSCAPE_H = 580
+const PORTRAIT_W = 718
+const PORTRAIT_H = 870
+const MAX_PRINT_ZOOM = 1.25 // 小さい配置図は少し拡大して読みやすくする（拡大しすぎない）
 
 function SeatingPrint({ title, data }: { title: string; data: SeatingResponse | null }) {
   if (!data) return null
@@ -514,9 +519,13 @@ function SeatingPrint({ title, data }: { title: string; data: SeatingResponse | 
           0,
         )
         const notSeated: SeatPerson[] = data.persons.filter(p => !seatedIds.has(p.id))
-        const printZoom = Math.min(1, LANDSCAPE_W / layout.width, LANDSCAPE_H / layout.height)
+        const b = contentBounds(layout)
+        const landscapeZoom = Math.min(MAX_PRINT_ZOOM, LANDSCAPE_W / b.w, LANDSCAPE_H / b.h)
+        const portraitZoom = Math.min(MAX_PRINT_ZOOM, PORTRAIT_W / b.w, PORTRAIT_H / b.h)
+        const portrait = portraitZoom > landscapeZoom
+        const printZoom = portrait ? portraitZoom : landscapeZoom
         return (
-          <div key={layout.id} className="print-landscape-page">
+          <div key={layout.id} className={portrait ? 'print-portrait-page' : 'print-landscape-page'}>
             <Section title={`${title}　${layout.name}`}>
               <p className="text-[11px] mb-2">
                 着席 {seatedIds.size}/{data.persons.length}名　♿ 車椅子利用 {wheelchairUsers}名 ／ 車椅子枠 {slots}
@@ -525,10 +534,10 @@ function SeatingPrint({ title, data }: { title: string; data: SeatingResponse | 
                 {seniors > 0 && <span className="ml-3">65+ 65歳以上 {seniors}名（着席 {[...seatMap.values()].filter(p => p.isSenior).length}名）</span>}
               </p>
               <div className="print:hidden">
-                <SeatingPlanStatic layout={layout} personAt={personAt} zoom={Math.min(1, PREVIEW_W / layout.width)} />
+                <SeatingPlanStatic layout={layout} personAt={personAt} zoom={Math.min(1, PREVIEW_W / b.w)} crop />
               </div>
               <div className="hidden print:block">
-                <SeatingPlanStatic layout={layout} personAt={personAt} zoom={printZoom} />
+                <SeatingPlanStatic layout={layout} personAt={personAt} zoom={printZoom} crop />
               </div>
               {notSeated.length > 0 && (
                 <p className="mt-1 text-[10px]">

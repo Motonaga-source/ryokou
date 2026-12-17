@@ -22,6 +22,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import PersonCard from '@/components/PersonCard'
+import { SeatingPlanFit } from '@/components/SeatingPlanStatic'
 import {
   GRID,
   LANDMARK_KINDS,
@@ -462,7 +463,7 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
               </div>
             )}
             {(wcOnNormal.length > 0 || normalOnWc.length > 0) && (
-              <div className="rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 space-y-0.5">
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 space-y-0.5 print:hidden">
                 {wcOnNormal.length > 0 && <p>⚠️ 車椅子の方が車椅子枠ではない席に座っています：{wcOnNormal.map(nameOf).join('、')}</p>}
                 {normalOnWc.length > 0 && <p>ℹ️ 車椅子枠に車椅子以外の方が座っています：{normalOnWc.map(nameOf).join('、')}</p>}
               </div>
@@ -546,6 +547,22 @@ export default function SeatingBoard({ editable = false }: { editable?: boolean 
                 (editable || unassigned.length > 0) && <UnassignedPanel persons={unassigned} editable={editable} />
               )}
 
+              {/* 印刷: 使っている範囲だけを、用紙（印刷設定の縦・横）の幅と高さに合わせて載せる */}
+              <div className="hidden w-full print:block">
+                <SeatingPlanFit
+                  layout={layout}
+                  personAt={(tableId, seatIndex) => {
+                    const a = occupantOf(tableId, seatIndex)
+                    return a ? personById.get(a.personId)! : null
+                  }}
+                />
+                {unassigned.length > 0 && (
+                  <p className="mt-1 text-[10px]">
+                    席が決まっていない参加者（{unassigned.length}名）：{unassigned.map(p => p.name).join('、')}
+                  </p>
+                )}
+              </div>
+
               <Canvas layout={layout} zoom={zoom} onZoom={setZoom} onScale={setScale}>
                 {layout.landmarks.map(l => (
                   <LandmarkBox key={l.id} landmark={l} scale={scale} placing={placing} selected={selected?.type === 'landmark' && selected.id === l.id} onSelect={() => setSelected({ type: 'landmark', id: l.id })} />
@@ -612,7 +629,7 @@ function Canvas({ layout, zoom, onZoom, onScale, children }: {
   const btn = 'rounded-lg bg-gray-100 px-2.5 py-1 font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-40'
 
   return (
-    <div className="flex-1 w-full min-w-0 space-y-1.5">
+    <div className="flex-1 w-full min-w-0 space-y-1.5 print:hidden">
       <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs print:hidden">
         <span className="text-gray-500">表示 {Math.round(scale * 100)}%</span>
         <button onClick={() => step(-1)} disabled={scale <= ZOOMS[0] + 0.001} className={btn} title="縮小">－</button>
